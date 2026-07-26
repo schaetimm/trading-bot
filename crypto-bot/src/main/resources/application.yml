@@ -1,0 +1,151 @@
+spring:
+  application:
+    name: crypto-bot
+
+server:
+  port: 8080
+
+bot:
+  mode: demo
+  # Price and indicators always come from OKX's free public endpoints, per
+  # instrument, in both demo and live mode — only order execution differs.
+  poll-seconds: 5
+  starting-balance: "10000"
+  # Anteil des FREIEN Guthabens, der als Positionswert (Notional) eingesetzt wird — nicht als
+  # Margin. Bei 3x Hebel bindet 0.60 also rund 20% des Kontos als tatsächliche Margin; das ist die
+  # Größe, die hier gemeint war. REAL-MONEY-RISIKO: der M2-Bias multipliziert zusätzlich (x0,5..1,5),
+  # und Scale-Ins verdreifachen die Position bei gleichzeitigem Sprung auf scale-in-leverage.
+  # Basis ist das jeweils FREIE Guthaben, jede weitere gleichzeitige Position fällt also kleiner aus.
+  risk-fraction-per-trade: "0.60"
+  max-position-value: "5000"
+  max-open-positions: 1
+  max-daily-loss-pct: "0.05"
+  # Tagesgewinnziel: erreicht die Equity diesen Zuwachs gegenüber dem Tagesstart, stellt der Bot
+  # ALLE Positionen glatt und armiert den Kill-Switch. "0" schaltet das Ziel ab.
+  # Gemessen an der Equity inkl. unrealisiertem PnL — deshalb wird glattgestellt, sonst wäre der
+  # Gewinn nur auf dem Papier. Setzt sich um 00:00 UTC zurück und entschärft dabei einen
+  # Kill-Switch, den genau dieses Limit armiert hat (manuell/Watchdog-armierte bleiben armiert).
+  max-daily-profit-pct: "0.10"
+  fast-period: 10
+  slow-period: 30
+  # "orderflow": VWAP regime + CVD divergence + OI confirmation + funding filter +
+  # session Value Area/POC (all computed from OKX's free public endpoints, see
+  # OkxIndicatorPort). "sma" falls back to the plain SmaCrossoverStrategy example.
+  strategy: orderflow
+  order-flow:
+    lookback: 40
+    value-area-tolerance: "0.0015"
+    funding-extreme: "0.0005"
+    oi-drop-threshold: "0.01"
+    min-swing-move-pct: "0.001"
+    fib-confluence: true
+    entry-cooldown-seconds: 300
+    # Anti-churn (overnight paper run showed ~40% of fills were 5s round trips in tight ranges):
+    # don't take mean-reversion entries when the value area is narrower than this, and hold a
+    # position at least min-hold before a soft (POC/divergence) exit. Hard 4H stop is never delayed.
+    min-value-area-width-pct: "0.005"
+    min-hold-seconds: 600
+    volume-surge-multiplier: "2.5"
+    # Value-area breakout/acceptance: long when a candle closes above VAH and price holds there,
+    # short below VAL. Momentum continuation (opposite of the mean-reversion fade at VAH/VAL).
+    value-area-breakout: true
+    max-breakout-distance-pct: "0.005"
+    # Second, slower trend filter on the breakout path only: long breakouts require price above the
+    # daily 50 EMA, shorts below it, and an unknown EMA blocks the entry. Stops the bot buying a
+    # VAH break inside a larger downtrend, where the monthly VWAP has been dragged down far enough
+    # to read "bullish" while price is still under the level that has capped every rally.
+    breakout-requires-daily-ema-trend: true
+    # Leverage/pyramiding — real-money risk knobs. base-leverage is used for every
+    # fresh entry; max-leverage is the hard cap (also used for a pin-bar-confirmed
+    # "strong" bounce entry); scaling in adds leverage-step-increment per step, up
+    # to max-scale-steps additional entries into an already-profitable position.
+    base-leverage: "3"
+    max-leverage: "10"
+    leverage-step-increment: "3"
+    # Profit needed before a position may be scaled into, as a fraction of the MARGIN backing it,
+    # not of price. At 3x, 0.30 = a 10% price move; at 10x = 3%. (Replaces the old price-based
+    # scale-in-profit-threshold: "0.01" — the two differ by ~30x, so don't copy that number here.)
+    scale-in-profit-threshold-on-margin: "0.30"
+    # Fixed leverage for every scale-in, overriding the leverage-step-increment ramp; "" = stepped.
+    # REAL-MONEY RISK: leverage is a per-instrument account setting on OKX, so this re-levers the
+    # WHOLE position including the legs already in profit, moving the liquidation price toward spot.
+    # There is no liquidation-price guard in the codebase yet. OKX may also reject a leverage change
+    # while an isolated position is open — verify in demo before relying on it.
+    scale-in-leverage: "10"
+    max-scale-steps: 2
+    # Golden-pocket partial take-profit: when price reaches the 0.618-0.65 retracement of the last
+    # completed down-leg, close this share and move the stop above entry so the rest can't lose.
+    take-profit-fraction: "0.35"
+    breakeven-stop-offset-pct: "0.005"
+    # "1D" measures the leg on daily candles (on live BTC: pocket ~13.6% above spot — an actual
+    # target). "4H" gave ~1.8%, close enough that the partial would fire almost immediately.
+    golden-pocket-bar: "1D"
+    golden-pocket-low-ratio: "0.618"
+    golden-pocket-high-ratio: "0.65"
+    pin-bar-min-wick-to-body-ratio: "2"
+    pin-bar-max-body-to-range-ratio: "0.35"
+  # Macro-liquidity bias: scales *fresh-entry* position size by the momentum of
+  # global M2 shifted forward ~80 days (money supply is treated as leading crypto
+  # by ~2-3 months). OFF by default. Real-money-risk knob — it never opens a trade
+  # the strategy+risk gate didn't already approve, only grows/shrinks its size, and
+  # the result still passes the notional cap. Keep a short trailing M2 series here
+  # and refresh it by hand (M2 updates weekly/monthly); empty series = neutral 1.0.
+  # For a live feed, implement MacroLiquidityPort (e.g. FRED) and swap the bean.
+  macro-liquidity:
+    enabled: true
+    # "fred" pulls US M2 (WM2NS) live from FRED's keyless fredgraph.csv endpoint — no
+    # API key or secret. "static" uses the hand-pasted `series:` below instead.
+    source: fred
+    # 93-day forward shift matches the ColinTalksCrypto Global M2 overlay.
+    shift-days: 93
+    momentum-window-days: 90
+    sensitivity: "10"
+    min-multiplier: "0.5"
+    max-multiplier: "1.5"
+    refresh-minutes: 360
+    fred-series-id: WM2NS
+    fred-base-url: https://fred.stlouisfed.org
+    # Only used when source=static. Global M2 (USD), oldest -> newest, e.g.:
+    # series:
+    #   - { date: "2026-04-01", value: "110.2" }
+    #   - { date: "2026-07-01", value: "112.5" }
+    series: []
+  # Only used when bot.mode=live. Values come from environment variables — never
+  # put real keys here. Leave bot.mode at "demo" until you've verified this on a
+  # small position with OKX's own demo-trading flag (okx.simulated-trading: true).
+  okx:
+    api-key: ${OKX_API_KEY:}
+    api-secret: ${OKX_API_SECRET:}
+    passphrase: ${OKX_API_PASSPHRASE:}
+    # eea.okx.com for accounts registered via my.okx.com (EU/EEA entity); www.okx.com otherwise.
+    base-url: ${OKX_BASE_URL:https://www.okx.com}
+    simulated-trading: false
+    # FUTURES matches the currently open positions; SPOT would need per-instrument
+    # inst-id cleared (falls back to BASE-QUOTE mapping) and td-mode: cash.
+    inst-type: FUTURES
+    td-mode: isolated
+    margin-ccy: USDC
+  # One independent TradingEngine pipeline per entry, all in this one process/container.
+  instruments:
+    - name: btc
+      symbol: BTCUSDC
+      inst-id: BTC-USD_UM_XPERP-310404
+      start-price: "65000"
+    - name: eth
+      symbol: ETHUSDC
+      inst-id: ETH-USD_UM_XPERP-310404
+      start-price: "1850"
+    - name: sol
+      symbol: SOLUSDC
+      inst-id: SOL-USD_UM_XPERP-310404
+      start-price: "76"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

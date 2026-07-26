@@ -1,0 +1,21 @@
+services:
+  bot:
+    build: .
+    restart: always
+    ports:
+      - "8080:8080"
+    environment:
+      - BOT_MODE=demo
+      # For live trading, set BOT_MODE=live and inject exchange secrets here — never
+      # bake them into the image. Values are pulled from a local .env file (see
+      # .env.example) which is gitignored. Instruments (BTC/ETH/SOL) are configured
+      # in application.yml (bot.instruments) — same OKX key trades all three.
+      # - BOT_MODE=live
+      # - OKX_API_KEY=${OKX_API_KEY}
+      # - OKX_API_SECRET=${OKX_API_SECRET}
+      # - OKX_API_PASSPHRASE=${OKX_API_PASSPHRASE}
+      # - OKX_BASE_URL=${OKX_BASE_URL}
+    deploy:
+      resources:
+        limits:
+          memory: 512M

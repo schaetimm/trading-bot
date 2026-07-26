@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bot Cockpit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0D1117;
+    --panel: #151C24;
+    --panel-2: #1A222C;
+    --line: #232E39;
+    --ink: #E6ECF1;
+    --muted: #6E7E8C;
+    --long: #34C58A;
+    --short: #F0616D;
+    --armed: #F2A93B;
+    --display: "Space Grotesk", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    padding: 18px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  /* When any instrument's kill switch is armed, flood the frame with a warning edge. */
+  body.armed { box-shadow: inset 0 0 0 2px var(--armed); }
+
+  .eyebrow {
+    font-family: var(--display);
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 18px;
+  }
+  .brand {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: -0.01em;
+  }
+  .brand small { color: var(--muted); font-weight: 400; }
+
+  .pill {
+    font-family: var(--display);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 4px 9px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+  }
+  .pill.demo { color: var(--armed); border-color: color-mix(in srgb, var(--armed) 45%, transparent); }
+  .pill.live { color: var(--short); border-color: color-mix(in srgb, var(--short) 55%, transparent); }
+
+  .killAllBtn {
+    font-family: var(--display);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-size: 11px;
+    padding: 8px 14px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    color: #0D1117;
+    background: var(--short);
+    transition: filter 0.12s ease;
+  }
+  .killAllBtn:hover { filter: brightness(1.08); }
+  .killAllBtn.disarm { background: var(--long); }
+
+  .heart {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+  }
+  .ecg { width: 88px; height: 26px; overflow: visible; }
+  .ecg path {
+    fill: none;
+    stroke: var(--long);
+    stroke-width: 1.6;
+    stroke-dasharray: 60 200;
+    stroke-dashoffset: 260;
+    animation: sweep 1.5s linear infinite;
+  }
+  body.stale .ecg path,
+  body.armed .ecg path { stroke: var(--armed); animation-play-state: paused; stroke-dasharray: none; opacity: 0.5; }
+  @keyframes sweep { to { stroke-dashoffset: 0; } }
+  .heart .label { text-align: right; }
+  .heart .label .t { font-size: 13px; }
+  .heart .label .s { font-size: 10px; color: var(--muted); }
+
+  /* ---------- Grid ---------- */
+  .grid { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+  .span2 { grid-column: 1 / -1; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } .heart { margin-left: 0; } }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .panel h2 {
+    font-family: var(--display);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  .figure { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .pos { color: var(--long); }
+  .neg { color: var(--short); }
+
+  /* ---------- Fleet (one card per instrument) ---------- */
+  .fleet { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .instrument { display: flex; flex-direction: column; gap: 10px; }
+  .instrument.armed-card { border-color: color-mix(in srgb, var(--armed) 55%, var(--line)); }
+  .ihead { display: flex; align-items: center; justify-content: space-between; }
+  .iname { font-family: var(--display); font-weight: 700; font-size: 15px; letter-spacing: 0.03em; text-transform: uppercase; }
+  .istate { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .instrument table { margin-top: 2px; }
+  .instrument th, .instrument td { padding: 6px 6px; font-size: 12px; }
+  .kill-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; }
+
+  /* ---------- Kill switch ---------- */
+  .state { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spacing: 0.04em; }
+  .state.ok { color: var(--long); }
+  .state.bad { color: var(--armed); }
+  .killbtn {
+    font-family: var(--display);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-size: 11px;
+    padding: 9px 12px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: filter 0.12s ease;
+    color: #0D1117;
+  }
+  .killbtn:hover { filter: brightness(1.08); }
+  .killbtn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .killbtn.arm { background: var(--short); }
+  .killbtn.disarm { background: var(--long); }
+
+  /* ---------- Table ---------- */
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    font-family: var(--display);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    text-align: right;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  th:first-child, td:first-child { text-align: left; }
+  td { padding: 9px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+  tr:last-child td { border-bottom: none; }
+  .tag { font-family: var(--display); font-weight: 700; font-size: 11px; letter-spacing: 0.06em; }
+  .tag.long { color: var(--long); }
+  .tag.short { color: var(--short); }
+  .empty { color: var(--muted); padding: 10px 6px; font-size: 12px; }
+
+  /* ---------- Stats + fills ---------- */
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+  .stat .v { font-size: 18px; font-weight: 700; }
+  .stat .k { font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-family: var(--display); }
+
+  .feed { display: flex; flex-direction: column; gap: 0; max-height: 220px; overflow-y: auto; }
+  .feed .row { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); font-size: 12px; }
+  .feed .row:last-child { border-bottom: none; }
+  .feed .time { color: var(--muted); font-size: 11px; margin-left: auto; }
+
+  .preview-flag {
+    display: none;
+    font-family: var(--display);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--armed);
+    border: 1px solid color-mix(in srgb, var(--armed) 40%, transparent);
+    padding: 3px 8px;
+    border-radius: 4px;
+  }
+  body.preview .preview-flag { display: inline-block; }
+
+  @media (prefers-reduced-motion: reduce) { .ecg path { animation: none; } }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <div class="brand">Bot Cockpit <small id="fleetLabel">— connecting…</small></div>
+      <div class="eyebrow" style="margin-top:4px">Single-trader · hexagonal core</div>
+    </div>
+    <span class="pill demo" id="modePill">DEMO</span>
+    <span class="preview-flag" id="previewFlag">Preview · mock data</span>
+    <button class="killAllBtn arm" id="killAllBtn">Kill ALL</button>
+    <div class="heart">
+      <svg class="ecg" viewBox="0 0 88 26" aria-hidden="true">
+        <path d="M0 13 H30 l4 -9 l5 18 l4 -9 H88" />
+      </svg>
+      <div class="label">
+        <div class="t" id="aliveText">connecting…</div>
+        <div class="s" id="tickAge">—</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="fleet" id="fleet"></div>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>OKX wallet <span id="okxWalletStatus" class="sub" style="margin-left:6px"></span></h2>
+      <div class="figure" id="okxTotalEquity">—</div>
+      <div class="sub" style="margin-bottom:10px">Total account equity (USD)</div>
+      <table>
+        <thead>
+          <tr><th>Ccy</th><th>Available</th><th>Frozen</th><th>Equity</th></tr>
+        </thead>
+        <tbody id="okxCurrencies">
+          <tr><td colspan="4" class="empty">Not connected.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>OKX futures/margin positions</h2>
+      <table>
+        <thead>
+          <tr><th>Inst</th><th>Side</th><th>Size (USD)</th><th>Contracts</th><th>Margin</th><th>Entry</th><th>Mark</th><th>Liq.</th><th>uPnL</th><th>Lev</th></tr>
+        </thead>
+        <tbody id="okxPositions">
+          <tr><td colspan="10" class="empty">Not connected.</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+<script>
+  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+  const num = (v, d = 2) => (v == null ? "—" : Number(v).toLocaleString("en-US", { maximumFractionDigits: d }));
+
+  // --- Mock state for standalone preview (used only when the API is unreachable) ---
+  let preview = false;
+  let lastStatus = null;
+  const mockNames = ["btc", "eth", "sol"];
+  const mock = {
+    armed: {}, price: { btc: 65000, eth: 1850, sol: 76 },
+    placed: { btc: 3, eth: 1, sol: 0 }, rejected: { btc: 1, eth: 0, sol: 0 },
+  };
+
+  function buildMockInstrument(name) {
+    mock.price[name] *= 1 + (Math.random() - 0.5) * 0.0016;
+    const price = mock.price[name];
+    const open = Math.random() > 0.4;
+    const entry = price * (1 - (Math.random() - 0.5) * 0.01);
+    const qty = name === "btc" ? 0.015 : name === "eth" ? 0.2 : 5;
+    const armed = !!mock.armed[name];
+    return {
+      running: true, lastTick: new Date().toISOString(), lastPrice: price,
+      ordersPlaced: mock.placed[name], ordersRejected: mock.rejected[name],
+      killSwitch: { armed, reason: armed ? "manual stop from dashboard" : null },
+      account: {
+        equity: 1000 + (Math.random() - 0.5) * 20, availableBalance: 700,
+        positions: open ? [{
+          symbol: name.toUpperCase() + "USDC", side: "LONG", quantity: qty, entryPrice: entry,
+          markPrice: price, unrealizedPnl: (price - entry) * qty, leverage: 6,
+        }] : [],
+      },
+      fills: [],
+    };
+  }
+
+  function buildMock() {
+    return {
+      mode: "demo",
+      instruments: Object.fromEntries(mockNames.map(n => [n, buildMockInstrument(n)])),
+    };
+  }
+
+  let lastTickMs = null;
+
+  async function fetchStatus() {
+    try {
+      const r = await fetch("/api/status", { cache: "no-store" });
+      if (!r.ok) throw new Error("status " + r.status);
+      preview = false;
+      return await r.json();
+    } catch (e) {
+      preview = true;
+      return buildMock();
+    }
+  }
+
+  function instrumentCard(name, d) {
+    const acc = d.account;
+    const equity = acc?.equity;
+    const positions = acc?.positions || [];
+    const armed = !!d.killSwitch?.armed;
+    const uTotal = positions.reduce((a, p) => a + Number(p.unrealizedPnl || 0), 0);
+
+    const posRows = !positions.length
+      ? '<tr><td colspan="6" class="empty">No open position.</td></tr>'
+      : positions.map(p => {
+          const u = Number(p.unrealizedPnl || 0);
+          const side = (p.side || "").toLowerCase();
+          return `<tr>
+            <td><span class="tag ${side}">${p.side}</span></td>
+            <td style="font-weight:700">${usd.format(Math.abs(p.quantity * p.markPrice))}</td>
+            <td>${num(p.entryPrice)}</td>
+            <td>${num(p.markPrice)}</td>
+            <td class="${u >= 0 ? 'pos' : 'neg'}">${(u >= 0 ? '+' : '') + num(u)}</td>
+            <td>${num(p.leverage, 1)}x</td>
+          </tr>`;
+        }).join("");
+
+    const fills = (d.fills || []).slice(0, 5).map(f => {
+      const side = (f.side || "").toLowerCase();
+      const ts = f.timestamp ? new Date(f.timestamp).toLocaleTimeString("en-GB") : "";
+      return `<div class="row">
+        <span class="tag ${side === 'buy' ? 'long' : 'short'}">${f.side}</span>
+        <span>${num(f.quantity, 6)}</span>
+        <span style="color:var(--muted)">@ ${num(f.price)}</span>
+        <span class="time">${ts}</span>
+      </div>`;
+    }).join("") || '<div class="empty">No fills yet.</div>';
+
+    const ind = d.indicators;
+    const profile = ind?.sessionProfile;
+    const indicatorsHtml = !ind
+      ? '<div class="empty">Indicators warming up…</div>'
+      : `<div class="sub" style="line-height:1.7">
+          Funding <b>${num(Number(ind.fundingRate) * 100, 4)}%</b>
+          · OI <b>${num(ind.openInterest, 0)}</b>
+          · CVD <b class="${Number(ind.cvd) >= 0 ? 'pos' : 'neg'}">${num(ind.cvd, 1)}</b>
+          · Vol <b>${num(ind.intervalVolume, 0)}</b><br/>
+          VWAP(m) <b>${num(ind.monthlyVwap)}</b>
+          · EMA50(d) <b>${ind.dailyEma50 != null ? num(ind.dailyEma50) : "—"}</b>
+          ${profile ? `· POC <b>${num(profile.poc)}</b> · VAL <b>${num(profile.valueAreaLow)}</b> · VAH <b>${num(profile.valueAreaHigh)}</b>` : "· profile warming up…"}
+          <br/>4H stop — long <b>${ind.structuralStopLong != null ? num(ind.structuralStopLong) : "—"}</b>
+          · short <b>${ind.structuralStopShort != null ? num(ind.structuralStopShort) : "—"}</b>
+        </div>`;
+
+    return `
+      <section class="panel instrument ${armed ? 'armed-card' : ''}">
+        <div class="ihead">
+          <span class="iname">${name}</span>
+          <span class="istate">${d.running ? "running" : "stopped"}</span>
+        </div>
+        <div class="figure">${equity != null ? usd.format(equity) : "—"}</div>
+        <div class="sub">
+          uPnL <span class="${uTotal >= 0 ? 'pos' : 'neg'}">${(uTotal >= 0 ? '+' : '') + usd.format(uTotal)}</span>
+          · free ${acc ? usd.format(acc.availableBalance) : "—"}
+          · last ${d.lastPrice != null ? num(d.lastPrice) : "—"}
+        </div>
+        <table>
+          <thead><tr><th>Side</th><th>Size (USD)</th><th>Entry</th><th>Mark</th><th>uPnL</th><th>Lev</th></tr></thead>
+          <tbody>${posRows}</tbody>
+        </table>
+        ${indicatorsHtml}
+        <div class="stats">
+          <div class="stat"><div class="v">${d.ordersPlaced ?? 0}</div><div class="k">Placed</div></div>
+          <div class="stat"><div class="v">${d.ordersRejected ?? 0}</div><div class="k">Rejected</div></div>
+        </div>
+        <div class="kill-row">
+          <span class="state ${armed ? 'bad' : 'ok'}">${armed ? "ARMED" : "DISARMED"}</span>
+          <button class="killbtn ${armed ? 'disarm' : 'arm'}" data-instrument="${name}" data-armed="${armed}">${armed ? "Resume" : "Stop"}</button>
+        </div>
+        <div class="feed">${fills}</div>
+      </section>`;
+  }
+
+  function render(s) {
+    lastStatus = s;
+    document.body.classList.toggle("preview", preview);
+
+    const instruments = s.instruments || {};
+    const names = Object.keys(instruments);
+    document.getElementById("fleetLabel").textContent = "— " + (names.length ? names.join(" · ").toUpperCase() : "no instruments");
+
+    const mode = (s.mode || "demo").toLowerCase();
+    const pill = document.getElementById("modePill");
+    pill.textContent = mode.toUpperCase();
+    pill.className = "pill " + (mode === "live" ? "live" : "demo");
+
+    // Aggregate heartbeat: freshest tick across all instruments; frame flags red if any is armed.
+    const ticks = names.map(n => instruments[n].lastTick).filter(Boolean).map(Date.parse);
+    if (ticks.length) lastTickMs = Math.max(...ticks);
+    const ageSec = lastTickMs ? Math.round((Date.now() - lastTickMs) / 1000) : null;
+    const anyRunning = names.some(n => instruments[n].running);
+    const anyArmed = names.some(n => instruments[n].killSwitch?.armed);
+    document.body.classList.toggle("stale", ageSec != null && ageSec > 30);
+    document.body.classList.toggle("armed", anyArmed);
+    document.getElementById("aliveText").textContent =
+      anyRunning ? (ageSec != null && ageSec > 30 ? "feed stale" : "running") : "stopped";
+    document.getElementById("tickAge").textContent = ageSec != null ? `last tick ${ageSec}s ago` : "—";
+
+    const killAllBtn = document.getElementById("killAllBtn");
+    killAllBtn.textContent = anyArmed ? "Resume ALL" : "Kill ALL";
+    killAllBtn.className = "killAllBtn " + (anyArmed ? "disarm" : "arm");
+
+    // Fleet cards
+    document.getElementById("fleet").innerHTML = names.map(n => instrumentCard(n, instruments[n])).join("");
+    document.querySelectorAll("#fleet .killbtn").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const name = btn.dataset.instrument;
+        const currentlyArmed = btn.dataset.armed === "true";
+        const armed = !currentlyArmed;
+        if (preview) { mock.armed[name] = armed; render(buildMock()); return; }
+        try {
+          await fetch(`/api/control/kill-switch/${name}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ armed, reason: "manual stop from dashboard" }),
+          });
+        } catch (e) { /* next poll reflects real state */ }
+        tick();
+      });
+    });
+  }
+
+  async function fetchOkxAccount() {
+    try {
+      const r = await fetch("/api/okx/account", { cache: "no-store" });
+      if (!r.ok) throw new Error("okx account " + r.status);
+      return await r.json();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function renderOkx(a) {
+    const statusEl = document.getElementById("okxWalletStatus");
+    const currBody = document.getElementById("okxCurrencies");
+    const posBody = document.getElementById("okxPositions");
+
+    if (!a || !a.connected) {
+      statusEl.textContent = "";
+      document.getElementById("okxTotalEquity").textContent = "—";
+      currBody.innerHTML = '<tr><td colspan="4" class="empty">Not connected — set OKX_API_KEY/SECRET/PASSPHRASE.</td></tr>';
+      posBody.innerHTML = '<tr><td colspan="7" class="empty">Not connected.</td></tr>';
+      return;
+    }
+    if (a.error) {
+      statusEl.textContent = "error";
+      currBody.innerHTML = `<tr><td colspan="4" class="empty">${a.error}</td></tr>`;
+      posBody.innerHTML = `<tr><td colspan="7" class="empty">${a.error}</td></tr>`;
+      return;
+    }
+
+    statusEl.textContent = "";
+    document.getElementById("okxTotalEquity").textContent = usd.format(a.totalEquityUsd || 0);
+
+    const currencies = a.currencies || [];
+    currBody.innerHTML = !currencies.length
+      ? '<tr><td colspan="4" class="empty">No balances.</td></tr>'
+      : currencies.map(c => `<tr${c.ccy === "USDC" ? ' style="color:var(--ink);font-weight:700"' : ''}>
+          <td>${c.ccy}</td>
+          <td>${num(c.available, 4)}</td>
+          <td>${num(c.frozen, 4)}</td>
+          <td>${num(c.equity, 4)}</td>
+        </tr>`).join("");
+
+    const positions = a.positions || [];
+    posBody.innerHTML = !positions.length
+      ? '<tr><td colspan="10" class="empty">No open futures/margin positions.</td></tr>'
+      : positions.map(p => {
+          const u = Number(p.unrealizedPnl || 0);
+          const side = (p.side || "").toLowerCase();
+          // Contract counts are not comparable across instruments, so the USD size leads and is
+          // emphasised; the raw contract count stays available but takes second place.
+          const size = p.notionalUsd == null ? "—" : usd.format(Math.abs(Number(p.notionalUsd)));
+          return `<tr>
+            <td>${p.instId}</td>
+            <td><span class="tag ${side === 'short' ? 'short' : 'long'}">${p.side || '—'}</span></td>
+            <td style="font-weight:700">${size}</td>
+            <td class="sub">${num(p.quantity, 6)}</td>
+            <td>${p.marginUsd == null ? "—" : usd.format(Number(p.marginUsd))}</td>
+            <td>${num(p.entryPrice)}</td>
+            <td>${num(p.markPrice)}</td>
+            <td>${p.liquidationPrice == null ? "—" : num(p.liquidationPrice)}</td>
+            <td class="${u >= 0 ? 'pos' : 'neg'}">${(u >= 0 ? '+' : '') + num(u)}</td>
+            <td>${num(p.leverage, 1)}x</td>
+          </tr>`;
+        }).join("");
+  }
+
+  async function tickOkx() { renderOkx(await fetchOkxAccount()); }
+  tickOkx();
+  setInterval(tickOkx, 5000);
+
+  document.getElementById("killAllBtn").addEventListener("click", async () => {
+    const anyArmed = lastStatus?.instruments && Object.values(lastStatus.instruments).some(d => d.killSwitch?.armed);
+    const armed = !anyArmed;
+    if (preview) { mockNames.forEach(n => mock.armed[n] = armed); render(buildMock()); return; }
+    try {
+      await fetch("/api/control/kill-switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ armed, reason: "manual stop from dashboard" }),
+      });
+    } catch (e) { /* next poll reflects real state */ }
+    tick();
+  });
+
+  async function tick() { render(await fetchStatus()); }
+  tick();
+  setInterval(tick, 1500);
+</script>
+</body>
+</html>
